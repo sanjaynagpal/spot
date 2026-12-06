@@ -1,0 +1,51 @@
+---
+- name: Create Netprobe install directory
+  ansible.builtin.file:
+    path: "{{ jgeneos_tarball_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Check install directory (check mode cannot unpack into a directory it has not created)
+  ansible.builtin.stat:
+    path: "{{ jgeneos_tarball_dir }}"
+  register: jgeneos_dir_stat
+
+- name: Unpack Netprobe tarball
+  when: not ansible_check_mode or jgeneos_dir_stat.stat.exists
+  ansible.builtin.unarchive:
+    src: "{{ jgeneos_tarball }}"
+    dest: "{{ jgeneos_tarball_dir }}"
+    owner: root
+    group: root
+    creates: "{{ jgeneos_tarball_dir }}/.spot-installed-{{ jgeneos_tarball | basename }}"
+
+- name: Mark tarball version as installed
+  ansible.builtin.copy:
+    content: "{{ jgeneos_tarball | basename }}\n"
+    dest: "{{ jgeneos_tarball_dir }}/.spot-installed-{{ jgeneos_tarball | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Find Netprobe binary
+  ansible.builtin.find:
+    paths: "{{ jgeneos_tarball_dir }}"
+    patterns: "{{ jgeneos_binary_name }}"
+    recurse: true
+    depth: 3
+  register: jgeneos_found
+
+- name: Record Netprobe binary path
+  ansible.builtin.set_fact:
+    jgeneos_binary_path: >-
+      {{ (jgeneos_found.files | map(attribute='path') | sort | first)
+         | default(jgeneos_tarball_dir ~ '/' ~ jgeneos_binary_name) }}
+
+- name: Fail if the tarball did not contain the Netprobe binary
+  ansible.builtin.assert:
+    that: jgeneos_found.files | length > 0
+    fail_msg: "No {{ jgeneos_binary_name }} found under {{ jgeneos_tarball_dir }}"
+    quiet: true
+  when: not ansible_check_mode

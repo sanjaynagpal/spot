@@ -1,0 +1,124 @@
+---
+- name: Confirm target OS is supported
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'RedHat'
+      - ansible_facts.distribution_major_version in jtune_allowed_major_versions
+    fail_msg: >-
+      {{ inventory_hostname }} is {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }};
+      this role is written for RHEL {{ jtune_allowed_major_versions | join('/') }}.
+    quiet: true
+
+# ---------------------------------------------------------------- tuned
+- name: Tuned profile
+  when: jtune_apply_tuned | bool
+  block:
+    - name: Install tuned
+      ansible.builtin.dnf:
+        name: tuned
+        state: present
+
+    - name: Enable and start tuned
+      ansible.builtin.systemd_service:
+        name: tuned
+        enabled: true
+        state: started
+
+    - name: Create custom tuned profile directory
+      ansible.builtin.file:
+        path: "/etc/tuned/{{ jtune_tuned_profile_name }}"
+        state: directory
+        mode: "0755"
+
+    - name: Write custom tuned profile
+      ansible.builtin.template:
+        src: tuned.conf.j2
+        dest: "/etc/tuned/{{ jtune_tuned_profile_name }}/tuned.conf"
+        mode: "0644"
+      register: jtune_profile_file
+
+    - name: Read active tuned profile
+      ansible.builtin.slurp:
+        src: /etc/tuned/active_profile
+      register: jtune_active
+      failed_when: false
+
+    - name: Activate tuned profile {{ jtune_tuned_profile_name }}
+      ansible.builtin.command: tuned-adm profile {{ jtune_tuned_profile_name }}
+      when: >-
+        jtune_profile_file is changed or
+        (jtune_active.content | default('') | b64decode | trim) != jtune_tuned_profile_name
+      changed_when: true
+
+    - name: Verify tuned settings are applied
+      ansible.builtin.command: tuned-adm verify
+      register: jtune_verify
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Report tuned verification problems
+      ansible.builtin.debug:
+        msg: "tuned-adm verify reported differences - see /var/log/tuned/tuned.log on {{ inventory_hostname }}"
+      when: jtune_verify.rc != 0 and not ansible_check_mode
+
+# ---------------------------------------------------------- systemd limits
+- name: Create systemd drop-in directories for Java services
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    mode: "0755"
+  loop: "{{ jtune_service_units }}"
+
+- name: Set LimitNOFILE / LimitNPROC for Java services
+  ansible.builtin.template:
+    src: limits-dropin.conf.j2
+    dest: "/etc/systemd/system/{{ item }}.d/50-capacity-limits.conf"
+    mode: "0644"
+  loop: "{{ jtune_service_units }}"
+  register: jtune_dropins
+  notify: Reload systemd
+
+- name: Flush handlers so systemd sees the new limits
+  ansible.builtin.meta: flush_handlers
+
+- name: Restart Java services to apply new limits
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}"
+    state: restarted
+  loop: "{{ jtune_dropins.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - jtune_restart_services | bool
+    - item is changed
+
+- name: Services that need a restart to pick up new limits
+  ansible.builtin.debug:
+    msg: >-
+      Restart in your change window: {{ jtune_dropins.results | default([])
+      | selectattr('changed') | map(attribute='item') | join(', ') }}
+  when:
+    - not (jtune_restart_services | bool)
+    - jtune_dropins.results | default([]) | selectattr('changed') | list | length > 0
+
+# ---------------------------------------------------------------- journald
+- name: Cap journald disk/RAM usage
+  when: jtune_manage_journald | bool
+  block:
+    - name: Create journald drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Write journald size limits
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/50-capacity.conf
+        mode: "0644"
+        content: |
+          # Managed by Ansible (java_host_tuning)
+          [Journal]
+          SystemMaxUse={{ jtune_journald_system_max_use }}
+          RuntimeMaxUse={{ jtune_journald_runtime_max_use }}
+      notify: Restart journald

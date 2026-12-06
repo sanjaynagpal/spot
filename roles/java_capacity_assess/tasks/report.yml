@@ -1,0 +1,31 @@
+---
+# Runs once on the controller after all hosts were probed.
+- name: Render fleet capacity report (HTML + CSV)
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/render_report.py"
+      - --run-dir
+      - "{{ jcap_run_dir }}"
+      - --expected-hosts
+      - "{{ jcap_targeted_hosts | default([]) | join(',') }}"
+  register: jcap_render
+  changed_when: true
+  check_mode: false
+
+- name: Report location
+  ansible.builtin.debug:
+    msg: "{{ jcap_render.stdout_lines }}"
+
+- name: Load fleet summary
+  ansible.builtin.set_fact:
+    jcap_fleet: "{{ lookup('ansible.builtin.file', jcap_run_dir ~ '/summary.json') | from_json }}"
+
+- name: Fail if CRITICAL findings exist (jcap_fail_on_critical=true)
+  ansible.builtin.fail:
+    msg: >-
+      {{ jcap_fleet.critical }} CRITICAL finding(s) on
+      {{ jcap_fleet.hosts_with_critical | join(', ') }}. See {{ jcap_run_dir }}/report.html
+  when:
+    - jcap_fail_on_critical | bool
+    - jcap_fleet.critical | int > 0

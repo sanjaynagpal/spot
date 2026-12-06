@@ -1,0 +1,21 @@
+---
+# Deploy ITRS Geneos Netprobe(s) - MAKES CHANGES.
+#
+# Preview first:
+#   ansible-playbook geneos_netprobe.yml -e jgeneos_targets=java_app_uat --check --diff
+# Apply, a few hosts at a time:
+#   ansible-playbook geneos_netprobe.yml -e jgeneos_targets=java_app_uat
+#
+# Installs the Netprobe (RPM from your repo/Satellite, a local RPM, or a tarball),
+# creates one hardened systemd unit per instance (geneos-netprobe-<name>), and
+# optionally writes a Self-Announcing setup file supplied by the Gateway team.
+# It does NOT change Gateway configuration.
+
+- name: Deploy Geneos Netprobe
+  hosts: "{{ jgeneos_targets | default('java_app') }}"
+  become: true
+  gather_facts: true
+  serial: "{{ jgeneos_serial | default('25%') }}"
+  max_fail_percentage: 0
+  roles:
+    - geneos_netprobe

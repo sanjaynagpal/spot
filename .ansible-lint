@@ -1,0 +1,5 @@
+---
+# Short role prefixes (jcap_ / jtune_) are used on purpose instead of the
+# full role name; every role variable still carries a unique prefix.
+skip_list:
+  - var-naming[no-role-prefix]

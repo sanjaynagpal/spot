@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: java_host_tuning
+  author: platform-engineering
+  description: RHEL 8 host tuning for Java application servers (tuned, THP, limits, journald)
+  license: proprietary
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions: ["8"]
+dependencies: []

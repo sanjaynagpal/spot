@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: geneos_netprobe
+  author: platform-engineering
+  description: Deploy ITRS Geneos Netprobe instances on RHEL 8 (RPM or tarball, per-user systemd units, optional self-announcing setup and TLS)
+  license: proprietary
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions: ["8"]
+dependencies: []

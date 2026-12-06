@@ -1,0 +1,4 @@
+---
+# ansible-galaxy collection install -r collections/requirements.yml
+collections:
+  - name: ansible.posix   # firewalld module (geneos_netprobe, only when jgeneos_open_firewall=true)

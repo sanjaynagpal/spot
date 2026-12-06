@@ -1,0 +1,44 @@
+---
+# Java host capacity assessment - READ-ONLY.
+#
+#   ansible-playbook -i inventory/hosts.ini java_capacity_assess.yml
+#   ansible-playbook -i inventory/hosts.ini java_capacity_assess.yml -e jcap_targets=java_app_prod -e jcap_sample_seconds=60
+#
+# Output: reports/<timestamp>/report.html, findings.csv, jvms.csv, hosts.csv, raw/<host>.json
+
+- name: Prepare report directory
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Prepare
+      ansible.builtin.include_role:
+        name: java_capacity_assess
+        tasks_from: prepare.yml
+
+- name: Probe Java hosts
+  hosts: "{{ jcap_targets | default('java_app') }}"
+  gather_facts: false          # probe collects what it needs; no target Python modules required
+  become: true                 # root needed to read other users' /proc/<pid>/fd and hsperfdata
+  any_errors_fatal: false
+  tasks:
+    - name: Record targeted hosts for the report
+      ansible.builtin.set_fact:
+        jcap_targeted_hosts: "{{ ansible_play_hosts_all }}"
+      delegate_to: localhost
+      delegate_facts: true
+      run_once: true  # noqa: run-once[task]  (playbook uses the default linear strategy)
+
+    - name: Run assessment
+      ansible.builtin.include_role:
+        name: java_capacity_assess
+
+- name: Build fleet report
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Report
+      ansible.builtin.include_role:
+        name: java_capacity_assess
+        tasks_from: report.yml

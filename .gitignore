@@ -1,0 +1,14 @@
+# Generated assessment output (may contain hostnames/process details)
+reports/
+# Environment-specific inventory - keep hosts.example.ini as the template
+inventory/hosts.ini
+*.retry
+__pycache__/
+*.pyc
+java-capacity.zip
+
+# Third-party skill reference (fetch it, see .claude/skills/html-graphs/README.md)
+.claude/skills/html-graphs/reference.html
+
+# Test outputs (tests/README.md)
+tests/out/

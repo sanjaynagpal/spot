@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Process limits for {{ item }} (java_host_tuning role)
+[Service]
+LimitNOFILE={{ jtune_limit_nofile }}
+LimitNPROC={{ jtune_limit_nproc }}

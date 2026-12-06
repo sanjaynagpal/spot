@@ -1,0 +1,8 @@
+---
+# Test harness for roles/geneos_netprobe - see tests/geneos/run.sh
+- name: Exercise geneos_netprobe against this machine
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  roles:
+    - geneos_netprobe

@@ -1,0 +1,60 @@
+---
+- name: Validate target and settings
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family in jgeneos_allowed_os_families
+      - ansible_facts.distribution_major_version in jgeneos_allowed_major_versions
+      - jgeneos_install_method in ['rpm', 'tarball']
+      - jgeneos_instances | length > 0
+      - jgeneos_instances | map(attribute='name') | unique | length == jgeneos_instances | length
+      - jgeneos_instances | map(attribute='port') | unique | length == jgeneos_instances | length
+      - jgeneos_install_method != 'tarball' or jgeneos_tarball | length > 0
+      - not (jgeneos_tls | bool) or (jgeneos_tls_cert | length > 0 and jgeneos_tls_key | length > 0)
+    fail_msg: >-
+      geneos_netprobe: unsupported OS ({{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }})
+      or invalid settings (instance names and ports must be unique; tarball method needs jgeneos_tarball;
+      TLS needs jgeneos_tls_cert and jgeneos_tls_key).
+    quiet: true
+
+- name: Install OS packages the Netprobe depends on
+  ansible.builtin.dnf:
+    name: "{{ jgeneos_os_packages }}"
+    state: present
+  when: jgeneos_os_packages | length > 0
+
+- name: Install Netprobe from RPM
+  ansible.builtin.include_tasks: install_rpm.yml
+  when: jgeneos_install_method == 'rpm'
+
+- name: Install Netprobe from tarball
+  ansible.builtin.include_tasks: install_tarball.yml
+  when: jgeneos_install_method == 'tarball'
+
+- name: Create configuration and state roots
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ jgeneos_config_root }}"
+    - "{{ jgeneos_state_root }}"
+
+- name: Configure Netprobe instances
+  ansible.builtin.include_tasks: instance.yml
+  loop: "{{ jgeneos_instances }}"
+  loop_control:
+    loop_var: jgeneos_instance
+    label: "{{ jgeneos_instance.name }} (user {{ jgeneos_instance.user }}, port {{ jgeneos_instance.port }})"
+
+- name: Open Netprobe ports in firewalld
+  ansible.posix.firewalld:
+    port: "{{ item.port }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ jgeneos_instances }}"
+  loop_control:
+    label: "{{ item.port }}/tcp"
+  when: jgeneos_open_firewall | bool

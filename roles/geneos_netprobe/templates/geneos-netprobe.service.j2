@@ -1,0 +1,32 @@
+# {{ ansible_managed }}
+# ITRS Geneos Netprobe instance '{{ jgeneos_instance.name }}' (geneos_netprobe role)
+#   systemctl status geneos-netprobe-{{ jgeneos_instance.name }}
+[Unit]
+Description=ITRS Geneos Netprobe ({{ jgeneos_instance.name }}, user {{ jgeneos_instance.user }}, port {{ jgeneos_instance.port }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ jgeneos_instance.user }}
+Group={{ jgeneos_instance.group | default(jgeneos_instance.user) }}
+WorkingDirectory={{ jgeneos_state_root }}/{{ jgeneos_instance.name }}
+Environment=LOG_FILENAME={{ jgeneos_state_root }}/{{ jgeneos_instance.name }}/netprobe.log
+ExecStart={{ jgeneos_binary_path }} {{ jgeneos_args | join(' ') }}
+Restart=on-failure
+RestartSec=10
+LimitNOFILE={{ jgeneos_limit_nofile }}
+{% if jgeneos_cpu_quota %}
+CPUQuota={{ jgeneos_cpu_quota }}
+{% endif %}
+{% if jgeneos_memory_max %}
+MemoryMax={{ jgeneos_memory_max }}
+{% endif %}
+# Hardening: unprivileged, cannot gain privileges, read-only system dirs.
+# /proc stays visible so process, Toolkit and hsperfdata readers keep working.
+NoNewPrivileges=yes
+ProtectSystem=full
+ReadWritePaths={{ jgeneos_state_root }}/{{ jgeneos_instance.name }}
+
+[Install]
+WantedBy=multi-user.target

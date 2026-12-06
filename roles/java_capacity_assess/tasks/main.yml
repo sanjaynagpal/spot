@@ -1,0 +1,38 @@
+---
+# Runs on each target host. Read-only: the probe only reads /proc, /sys and
+# JVM hsperfdata files. It never attaches to or pauses a JVM.
+
+- name: Run read-only capacity probe, sample seconds {{ jcap_sample_seconds }}
+  ansible.builtin.script:
+    cmd: >-
+      java_capacity_probe.py
+      --sample-seconds {{ jcap_sample_seconds | int }}
+      --samples {{ jcap_samples | int }}
+      --thresholds {{ jcap_thresholds | to_json | quote }}
+    executable: "{{ jcap_probe_python }}"
+  register: jcap_probe
+  changed_when: false
+  check_mode: false   # safe to run in --check: nothing is modified
+
+- name: Parse probe output
+  ansible.builtin.set_fact:
+    jcap_result: "{{ jcap_probe.stdout | from_json }}"
+
+- name: Save raw probe result on the controller
+  ansible.builtin.copy:
+    content: "{{ jcap_result | to_nice_json }}"
+    dest: "{{ hostvars['localhost']['jcap_run_dir'] }}/raw/{{ inventory_hostname }}.json"
+    mode: "0640"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+
+- name: Summary for {{ inventory_hostname }}
+  ansible.builtin.debug:
+    msg: >-
+      {{ jcap_result.jvms | length }} JVM(s) |
+      CRITICAL={{ jcap_result.summary.CRITICAL }}
+      WARNING={{ jcap_result.summary.WARNING }}
+      INFO={{ jcap_result.summary.INFO }} |
+      CPU {{ jcap_result.host.cpu_util_pct }}%
+      MemAvail {{ jcap_result.host.mem_available_pct }}%

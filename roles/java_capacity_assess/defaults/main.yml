@@ -1,0 +1,69 @@
+---
+# ---------------------------------------------------------------------------
+# java_capacity_assess - defaults (lowest precedence: override in
+# group_vars / host_vars / -e as needed)
+# ---------------------------------------------------------------------------
+
+# How long the probe samples CPU, network and JVM GC counters on each host.
+# Run the playbook during a busy period (market open, end-of-day batch) -
+# a quiet-period sample will under-state the load.
+jcap_sample_seconds: 30
+jcap_samples: 10            # GC/heap snapshots taken during the window
+
+# Interpreter used on the targets. RHEL 8 always ships platform-python 3.6,
+# so the probe works regardless of which python3 module is installed and
+# regardless of the ansible-core version on the controller.
+jcap_probe_python: /usr/libexec/platform-python
+
+# Where reports land on the controller (a timestamped sub-directory is created).
+jcap_report_root: "{{ playbook_dir }}/reports"
+
+# Fail the run (non-zero exit, e.g. for AWX/Jenkins gating) if any host has
+# a CRITICAL finding. Unreachable/failed hosts always show up in the report.
+jcap_fail_on_critical: false
+
+# Thresholds. Only the keys you set are overridden; anything missing falls
+# back to the probe's built-in defaults (same values as below).
+jcap_thresholds:
+  # host CPU - % of all vCPUs averaged over the sample window
+  cpu_util_warn: 70
+  cpu_util_crit: 85
+  load_per_vcpu_warn: 1.0
+  load_per_vcpu_crit: 1.5
+  cpu_steal_warn: 5
+  cpu_iowait_warn: 10
+  # host memory
+  mem_available_warn_pct: 20
+  mem_available_crit_pct: 10
+  swap_in_pages_per_sec_warn: 1
+  # sum(JVM max heap) x (1 + nonheap factor) as % of RAM
+  jvm_footprint_warn_pct: 80
+  jvm_footprint_crit_pct: 95
+  jvm_nonheap_factor: 0.30
+  # per JVM
+  old_gen_floor_warn_pct: 70
+  old_gen_floor_crit_pct: 85
+  gc_overhead_warn_pct: 5
+  gc_overhead_crit_pct: 10
+  metaspace_warn_pct: 85
+  fd_usage_warn_pct: 70
+  fd_usage_crit_pct: 90
+  fd_soft_limit_min: 8192
+  jvm_cpu_cores_warn_pct: 80
+  jvm_swap_warn_mb: 1
+  # disk
+  disk_used_warn_pct: 80
+  disk_used_crit_pct: 90
+  inode_used_warn_pct: 80
+  inode_used_crit_pct: 90
+  # network
+  nic_util_warn_pct: 60
+  nic_util_crit_pct: 80
+  tcp_retrans_warn_pct: 1
+  tcp_retrans_crit_pct: 3
+  conntrack_warn_pct: 70
+  conntrack_crit_pct: 90
+  # PCP collection readiness (continuous history; see docs/specification.md §2.1, §5.11)
+  pcp_history_min_days: 30       # history needed before sizing decisions
+  pcp_interval_max_s: 15         # coarser pmlogger interval can miss trading peaks
+  pcp_recording_max_age_h: 2     # newest archive older than this = not recording

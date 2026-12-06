@@ -1,0 +1,2 @@
+# Ansible/Python/shell files run on Linux: keep LF line endings on Windows checkouts
+* text=auto eol=lf

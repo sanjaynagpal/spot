@@ -1,0 +1,36 @@
+---
+# ---------------------------------------------------------------------------
+# java_host_tuning - defaults. CHANGES HOSTS: run with --check --diff first.
+# ---------------------------------------------------------------------------
+
+# Only RHEL 8 is supported/tested by this role.
+jtune_allowed_major_versions: ["8"]
+
+# --- tuned ----------------------------------------------------------------
+jtune_apply_tuned: true
+jtune_tuned_profile_name: java-server
+# VMs keep the virtual-guest base (which itself includes throughput-performance);
+# bare metal uses throughput-performance directly.
+jtune_tuned_parent: >-
+  {{ 'virtual-guest' if ansible_facts.virtualization_role | default('') == 'guest'
+     else 'throughput-performance' }}
+jtune_thp: madvise                       # always | madvise | never
+jtune_sysctl:
+  vm.swappiness: 10                      # keep JVM heap in RAM; swap only as last resort
+  net.core.somaxconn: 4096               # accept-queue for bursts of client connections
+  net.ipv4.tcp_max_syn_backlog: 8192
+
+# --- systemd limits for the Java services ---------------------------------
+# List the systemd units that run your Java applications. limits.conf does
+# NOT apply to systemd services; these drop-ins do.
+jtune_service_units: []                  # e.g. ['pricing-engine.service', 'order-gateway.service']
+jtune_limit_nofile: 65536
+jtune_limit_nproc: 16384
+# Drop-ins only take effect after a service restart. Leave false and restart
+# in your change window, or set true to restart (serially, see playbook).
+jtune_restart_services: false
+
+# --- journald ---------------------------------------------------------------
+jtune_manage_journald: true
+jtune_journald_system_max_use: 2G
+jtune_journald_runtime_max_use: 512M     # RHEL 8 keeps the journal in /run (RAM) unless /var/log/journal exists

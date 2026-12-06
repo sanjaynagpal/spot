@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# Java application server profile (java_host_tuning role)
+
+[main]
+summary=Java application server: {{ jtune_tuned_parent }} + THP {{ jtune_thp }} + JVM-friendly sysctls
+include={{ jtune_tuned_parent }}
+
+[vm]
+transparent_hugepages={{ jtune_thp }}
+
+[sysctl]
+{% for key, value in jtune_sysctl.items() %}
+{{ key }}={{ value }}
+{% endfor %}

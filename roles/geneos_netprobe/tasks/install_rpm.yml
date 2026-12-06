@@ -1,0 +1,38 @@
+---
+- name: Copy Netprobe RPM to the host
+  ansible.builtin.copy:
+    src: "{{ jgeneos_rpm_file }}"
+    dest: "/var/tmp/{{ jgeneos_rpm_file | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: jgeneos_rpm_file | length > 0
+
+- name: Install Netprobe package
+  ansible.builtin.dnf:
+    name: >-
+      {{ ('/var/tmp/' ~ (jgeneos_rpm_file | basename)) if jgeneos_rpm_file | length > 0
+         else (jgeneos_rpm_name ~ (('-' ~ jgeneos_rpm_version) if jgeneos_rpm_version | length > 0 else '')) }}
+    state: present
+
+- name: Locate Netprobe binary in the installed package
+  ansible.builtin.command:
+    argv: [rpm, -ql, "{{ jgeneos_rpm_name }}"]
+  register: jgeneos_rpm_files
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Record Netprobe binary path
+  ansible.builtin.set_fact:
+    jgeneos_binary_path: >-
+      {{ (jgeneos_rpm_files.stdout_lines | default([])
+          | select('match', '.*/' ~ jgeneos_binary_name ~ '$') | list | first)
+         | default('/NOT-INSTALLED-YET/' ~ jgeneos_binary_name) }}
+
+- name: Fail if the package does not contain the Netprobe binary
+  ansible.builtin.assert:
+    that: not jgeneos_binary_path.startswith('/NOT-INSTALLED-YET/')
+    fail_msg: "{{ jgeneos_rpm_name }} is installed but contains no {{ jgeneos_binary_name }}"
+    quiet: true
+  when: not ansible_check_mode

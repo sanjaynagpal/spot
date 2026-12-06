@@ -1,0 +1,72 @@
+---
+# ---------------------------------------------------------------------------
+# geneos_netprobe - deploy ITRS Geneos Netprobe(s) on RHEL 8.
+# CHANGES HOSTS: run with --check --diff first. Gateway configuration is NOT
+# managed here; it normally belongs to the central monitoring team.
+# ---------------------------------------------------------------------------
+
+jgeneos_allowed_os_families: ["RedHat"]
+jgeneos_allowed_major_versions: ["8"]
+
+# --- Software source -------------------------------------------------------
+# rpm     : install the 'geneos-netprobe' package from a yum repo the host can
+#           already reach (e.g. Satellite / internal mirror), or from a local
+#           RPM file copied from the controller (jgeneos_rpm_file).
+# tarball : unpack geneos-netprobe-<version>.linux-x64.tar.gz from the controller.
+jgeneos_install_method: rpm
+jgeneos_rpm_name: geneos-netprobe
+jgeneos_rpm_version: ""                 # e.g. "7.8.0" to pin; empty = latest available
+jgeneos_rpm_file: ""                    # controller path to a .rpm; empty = use the repo
+jgeneos_tarball: ""                     # controller path to the .tar.gz (tarball method)
+jgeneos_tarball_dir: /opt/itrs/netprobe # unpack target (tarball method)
+jgeneos_binary_name: netprobe.linux_64
+
+# RHEL 8 Netprobe builds (5.6+) rely on the system libcrypto.so.1.1 from openssl-libs.
+jgeneos_os_packages: [openssl-libs]
+
+# --- Instances --------------------------------------------------------------
+# One systemd instance (geneos-netprobe@<name>) per entry. Run the default
+# instance as a dedicated unprivileged user. To read JVM hsperfdata for a Spot
+# Toolkit sampler without root or JMX, add an instance that runs as the JVMs'
+# application user (create_user: false - the account already exists).
+jgeneos_instances:
+  - name: main
+    user: geneos
+    group: geneos
+    create_user: true
+    port: 7036
+# Example additional instance for JVMs owned by 'tomcat':
+#  - name: tomcat
+#    user: tomcat
+#    group: tomcat
+#    create_user: false
+#    port: 7037
+
+jgeneos_state_root: /var/lib/geneos/netprobe   # per-instance working dir (logs, setup cache)
+jgeneos_config_root: /etc/geneos/netprobe      # per-instance env and setup files
+
+# --- Gateway connection mode -----------------------------------------------
+# Leave empty for a classic Netprobe (Gateway connects in; the Gateway team adds it).
+# Or provide a Netprobe setup file for Self-Announcing / Floating mode, supplied
+# by the Gateway team (template path on the controller, rendered per instance;
+# the 'jgeneos_instance' variable is available inside the template).
+jgeneos_setup_template: ""
+jgeneos_setup_interval_min: 360
+
+# --- Network / TLS ---------------------------------------------------------
+jgeneos_listen_ip: ""                  # empty = all interfaces
+jgeneos_tls: false                     # -secure; requires the files below on the host
+jgeneos_tls_cert: ""                   # PEM certificate path on the host
+jgeneos_tls_key: ""                    # PEM key path on the host (readable by the instance user only)
+jgeneos_tls_chain: ""                  # CA chain path on the host
+jgeneos_min_tls_version: "1.2"
+jgeneos_open_firewall: false           # open each instance port in firewalld (only if inbound is required)
+jgeneos_extra_args: ""                 # appended to every instance's command line
+
+# --- Service ---------------------------------------------------------------
+jgeneos_manage_service: true           # false = install files only (no start/enable)
+jgeneos_restart_on_change: true        # restart an instance when its unit/env/setup changes
+jgeneos_limit_nofile: 16384
+jgeneos_cpu_quota: ""                  # e.g. "50%" to cap the Netprobe's CPU
+jgeneos_memory_max: ""                 # e.g. "1G"
+jgeneos_wait_for_port: true            # after start, wait until each listening port is open

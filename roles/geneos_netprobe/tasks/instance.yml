@@ -1,0 +1,94 @@
+---
+# Runs once per entry in jgeneos_instances (loop_var: jgeneos_instance).
+- name: Create group {{ jgeneos_instance.group | default(jgeneos_instance.user) }}
+  ansible.builtin.group:
+    name: "{{ jgeneos_instance.group | default(jgeneos_instance.user) }}"
+    system: true
+  when: jgeneos_instance.create_user | default(false) | bool
+
+- name: Create user {{ jgeneos_instance.user }}
+  ansible.builtin.user:
+    name: "{{ jgeneos_instance.user }}"
+    group: "{{ jgeneos_instance.group | default(jgeneos_instance.user) }}"
+    system: true
+    shell: /sbin/nologin
+    home: "{{ jgeneos_state_root }}"
+    create_home: false
+  when: jgeneos_instance.create_user | default(false) | bool
+
+- name: Check that the instance user exists
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ jgeneos_instance.user }}"
+  when: not (jgeneos_instance.create_user | default(false) | bool)
+
+- name: Create working directory for {{ jgeneos_instance.name }}
+  ansible.builtin.file:
+    path: "{{ jgeneos_state_root }}/{{ jgeneos_instance.name }}"
+    state: directory
+    owner: "{{ jgeneos_instance.user }}"
+    group: "{{ jgeneos_instance.group | default(jgeneos_instance.user) }}"
+    mode: "0750"
+
+- name: Write Netprobe setup file for {{ jgeneos_instance.name }}
+  ansible.builtin.template:
+    src: "{{ jgeneos_setup_template }}"
+    dest: "{{ jgeneos_config_root }}/{{ jgeneos_instance.name }}.setup.xml"
+    owner: root
+    group: "{{ jgeneos_instance.group | default(jgeneos_instance.user) }}"
+    mode: "0640"
+  when: jgeneos_setup_template | length > 0
+  register: jgeneos_setup_file
+
+- name: Build command line for {{ jgeneos_instance.name }}
+  ansible.builtin.set_fact:
+    jgeneos_args: >-
+      {{ ['-port', jgeneos_instance.port | string]
+         + (['-listenip', jgeneos_listen_ip] if jgeneos_listen_ip | length > 0 else [])
+         + ((['-secure', '-ssl-certificate', jgeneos_tls_cert, '-ssl-certificate-key', jgeneos_tls_key,
+              '-minTLSversion', jgeneos_min_tls_version | string]
+             + (['-ssl-certificate-chain', jgeneos_tls_chain] if jgeneos_tls_chain | length > 0 else []))
+            if jgeneos_tls | bool else [])
+         + ((['-setup', jgeneos_config_root ~ '/' ~ jgeneos_instance.name ~ '.setup.xml',
+              '-setup-interval', jgeneos_setup_interval_min | string])
+            if jgeneos_setup_template | length > 0 else [])
+         + (jgeneos_extra_args | split if jgeneos_extra_args | length > 0 else [])
+         + ((jgeneos_instance.extra_args | default('')) | split) }}
+
+- name: Install systemd unit for {{ jgeneos_instance.name }}
+  ansible.builtin.template:
+    src: geneos-netprobe.service.j2
+    dest: "/etc/systemd/system/geneos-netprobe-{{ jgeneos_instance.name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: jgeneos_unit
+
+- name: Enable and start {{ jgeneos_instance.name }}
+  ansible.builtin.systemd_service:
+    name: "geneos-netprobe-{{ jgeneos_instance.name }}.service"
+    daemon_reload: "{{ jgeneos_unit is changed }}"
+    enabled: true
+    state: started
+  register: jgeneos_started
+  when: jgeneos_manage_service | bool
+
+- name: Restart after configuration change - {{ jgeneos_instance.name }}
+  ansible.builtin.systemd_service:
+    name: "geneos-netprobe-{{ jgeneos_instance.name }}.service"
+    state: restarted
+  when:
+    - jgeneos_manage_service | bool
+    - jgeneos_restart_on_change | bool
+    - jgeneos_started is not changed
+    - jgeneos_unit is changed or jgeneos_setup_file is changed
+
+- name: Wait for the listening port of instance {{ jgeneos_instance.name }}
+  ansible.builtin.wait_for:
+    host: "{{ jgeneos_listen_ip if jgeneos_listen_ip | length > 0 else '127.0.0.1' }}"
+    port: "{{ jgeneos_instance.port }}"
+    timeout: 60
+  when:
+    - jgeneos_manage_service | bool
+    - jgeneos_wait_for_port | bool
+    - not ansible_check_mode

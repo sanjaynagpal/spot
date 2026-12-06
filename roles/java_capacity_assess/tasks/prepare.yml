@@ -1,0 +1,12 @@
+---
+# Runs once on the controller before the probe: creates the run directory.
+- name: Set report run directory
+  ansible.builtin.set_fact:
+    jcap_run_dir: "{{ jcap_report_root }}/{{ lookup('ansible.builtin.pipe', 'date +%Y%m%d-%H%M%S') }}"
+
+- name: Create report directories
+  ansible.builtin.file:
+    path: "{{ jcap_run_dir }}/raw"
+    state: directory
+    mode: "0750"
+  check_mode: false

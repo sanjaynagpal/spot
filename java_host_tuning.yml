@@ -1,0 +1,21 @@
+---
+# RHEL 8 host tuning for Java application servers - MAKES CHANGES.
+#
+# Always preview first:
+#   ansible-playbook -i inventory/hosts.ini java_host_tuning.yml --check --diff
+# Then apply, a few hosts at a time:
+#   ansible-playbook -i inventory/hosts.ini java_host_tuning.yml -e jtune_targets=java_app_uat
+#
+# Does: custom tuned profile (THP=madvise, swappiness, accept backlog),
+# systemd LimitNOFILE/LimitNPROC drop-ins for the Java units, journald caps.
+# Does NOT change JVM flags (-Xmx, GC logging, heap dumps): those live in your
+# application config - see the assessment report for per-JVM recommendations.
+
+- name: Tune RHEL 8 Java application hosts
+  hosts: "{{ jtune_targets | default('java_app') }}"
+  become: true
+  gather_facts: true
+  serial: "{{ jtune_serial | default('25%') }}"
+  max_fail_percentage: 0
+  roles:
+    - java_host_tuning
