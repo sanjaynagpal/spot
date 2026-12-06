@@ -142,6 +142,20 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .hot{background:#fdecea}.warm{background:#fff6dc}
 .note{font-size:12px;color:#5b6478;margin-top:6px}
 details{margin-top:4px} summary{cursor:pointer;color:#4a6fa5}
+.meters{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.hostmeter{background:#fff;border:1px solid #e3e6ec;border-radius:8px;padding:10px 14px}
+.hostmeter h3{font-size:13px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+.hostmeter label{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 10px;margin-bottom:8px;font-size:12px}
+.hostmeter label small{color:#5b6478;font-variant-numeric:tabular-nums}
+.hostmeter meter{grid-column:1/-1}
+meter{display:block;width:100%;height:.6rem;appearance:none;border:0;border-radius:.3rem;background:#e3e6ec;overflow:hidden}
+meter::-webkit-meter-bar{height:100%;border:0;border-radius:inherit;background:#e3e6ec}
+meter::-webkit-meter-optimum-value{background:#2e7d32}
+meter::-webkit-meter-suboptimum-value{background:#e0a100}
+meter::-webkit-meter-even-less-good-value{background:#c62828}
+meter::-moz-meter-bar{background:#2e7d32}
+meter:-moz-meter-sub-optimum::-moz-meter-bar{background:#e0a100}
+meter:-moz-meter-sub-sub-optimum::-moz-meter-bar{background:#c62828}
 """
 
 
@@ -159,6 +173,33 @@ def pcp_cell(c):
         return "&ndash;"
     extra = " %sd" % c.get("history_days") if st == "recording" else ""
     return "<span class='badge %s'>%s</span>%s" % (PCP_BADGE.get(st, "INFO"), esc(st), esc(extra))
+
+
+def meter(label, value, low, high, detail):
+    """A <meter> wrapped in its <label> (value against a limit; low/high split the colour regions)."""
+    if value is None:
+        return "<label>%s<small>n/a</small></label>" % esc(label)
+    return ("<label>%s<small>%s</small><meter value='%s' min='0' max='100' low='%s' high='%s' optimum='0'>"
+            "</meter></label>" % (esc(label), esc(detail), esc(round(value, 1)), low, high))
+
+
+def host_meters(results, th):
+    cpu_w, cpu_c = th.get("cpu_util_warn", 70), th.get("cpu_util_crit", 85)
+    mem_w, mem_c = 100 - th.get("mem_available_warn_pct", 20), 100 - th.get("mem_available_crit_pct", 10)
+    out = ["<h2>Host CPU and memory</h2><div class='meters'>"]
+    for host, r in sorted(results.items(), key=lambda kv: (SEV_ORDER.get(host_status(kv[1]), 3), kv[0])):
+        h = r["host"]
+        st = host_status(r)
+        cpu = h.get("cpu_util_pct")
+        avail, total = h.get("mem_available_pct"), h.get("mem_total_gb")
+        used = None if avail is None else 100 - avail
+        mem_detail = "%s%% of %s GB" % (fmt(used), fmt(total)) if used is not None else ""
+        out.append("<section class='hostmeter'><h3>%s<span class='badge %s'>%s</span></h3>%s%s</section>" % (
+            esc(host), st, st,
+            meter("CPU", cpu, cpu_w, cpu_c, "%s%% of %s vCPU" % (fmt(cpu), fmt(h.get("vcpus")))),
+            meter("Memory", used, mem_w, mem_c, mem_detail)))
+    out.append("</div>")
+    return "".join(out)
 
 
 def render_html(run_dir, results, missing):
@@ -196,6 +237,9 @@ def render_html(run_dir, results, missing):
     if missing:
         out.append("<h2>Not assessed</h2><p>%s</p>" % ", ".join(
             "<span class='badge UNREACHABLE'>%s</span>" % esc(m) for m in missing))
+
+    if results:
+        out.append(host_meters(results, th))
 
     # hosts
     out.append("<h2>Hosts</h2><table><tr><th>Host</th><th>Status</th><th>vCPU</th><th>CPU %</th><th>Steal %</th>"
