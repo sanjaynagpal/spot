@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Sessions** | 2026-12-05 – 2026-12-06 |
+| **Sessions** | 2026-12-05 – 2026-12-06 (items 19–20 added later) |
 | **Participants** | Sanjay (with Claude) |
 | **Purpose** | Record of the design discussion that produced this repository: each question, the conclusion, and where it is recorded |
 | **Related** | [Background analysis](background-analysis.md) · [Specification](specification.md) · [Tests](../tests/README.md) |
@@ -34,6 +34,8 @@ authoritative documents; this log explains how they got there.
 | 16 | Risks of a remote JMX port, a JVM flag change and auth/TLS on every app? | JMX is a management interface (operations, secrets readable via arguments and properties, deserialization surface, credential sprawl, TLS upkeep, new ports, no audit trail). Operationally: a change and restart for every JVM, startup failures from bad monitoring config, port management, periodic full GCs from RMI distributed GC, and thread-dump safepoints. | Analysis §8.6.1 |
 | 17 | Record the advantages of the hsperfdata approach. | Twelve advantages, including: no JVM change or restart, can't affect the JVM, no port or credentials, least privilege, no secret exposure. Limitations and mitigations are listed alongside. **Decision: hsperfdata by default, JMX by exception.** | Analysis §8.6.2–§8.6.4, D18 |
 | 18 | Move all artifacts and discussion into the repo. | Added this log, `tests/` (all harnesses used during development) and `docs/images/` (sample report screenshots). | This file |
+| 19 | `/init`: create a `CLAUDE.md` for future Claude Code sessions. | Added `CLAUDE.md` at the repo root: commands (playbooks, lint, tests), the assessment pipeline (probe → per-host JSON → controller-side renderer) and conventions (role variable prefixes, JVM flags never changed). | `CLAUDE.md` |
+| 20 | Using html-graphs, add a CPU/memory meter per host to the report. | New **Host CPU and memory** section above the Hosts table: one card per host (worst status first) with a native `<meter>` for CPU and for memory used, coloured from the same thresholds as the Hosts table. Written for a self-contained report, so the reference page's colour tokens and gauge CSS were not used. Checked by calling the renderer with fake hosts; not yet viewed in a browser (`tests/render_fleet.py` needs Linux). | `render_report.py` (`host_meters`); spec change log **not yet updated** |
 
 ## 2. Decisions
 
@@ -60,6 +62,7 @@ D1–D18 are recorded with their rationale in [background analysis §10](backgro
 | PCP readiness check (spec v1.3) | Implemented; tested with simulated hosts |
 | Tuning playbook | Implemented; syntax, lint and templates checked only (needs RHEL) |
 | `geneos_netprobe` role (spec v1.4) | Implemented; tested with a fake Netprobe (needs RHEL and the real RPM) |
+| Per-host CPU/memory meters in the report | Implemented; HTML output checked, not yet viewed in a browser; not yet in the specification |
 | Spec v1.1 additions (per-JVM disk/network I/O, `libjvm.so` discovery, labels, connection map, dependency report, non-systemd limits) | **Specified, not implemented**: awaiting review |
 | FR-22 Geneos Toolkit output (`--format geneos`) | **Planned** |
 
@@ -78,7 +81,8 @@ D1–D18 are recorded with their rationale in [background analysis §10](backgro
    - the Geneos role with the real RPM and a Gateway
    - the PCP check on real hosts
 6. **Implement** spec v1.1 after review, then FR-22.
-7. **Commit and push.** The repository has no commits yet.
+7. **Push** the local commits, and commit this log update.
+8. **Spec and test for the meters:** add a spec change-log entry, check the report in a browser, and run `tests/render_fleet.py` on Linux/WSL.
 
 ## 5. Not in the repository, by design
 
