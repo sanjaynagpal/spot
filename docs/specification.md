@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v1.4 – phase 1 (Java application tier) |
+| **Status** | Draft v1.5 – phase 1 (Java application tier) |
 | **Date** | 2026-12-05 |
 | **Author** | Sanjay (with Claude) |
 | **Related** | [Background analysis](background-analysis.md), [README](../README.md) |
@@ -15,6 +15,7 @@
 | 1.1 | 2026-12-05 | Added per-JVM disk and network I/O, JVM discovery independent of launcher (`libjvm.so`), launch context and labels for non-systemd JVMs, per-JVM connection map and fleet dependency report, host disk throughput/latency, limits for non-systemd JVMs in the tuning role. New sections §5.8–§5.10; new requirements FR-12 – FR-19, NFR-10. **Not yet implemented.** |
 | 1.2 | 2026-12-05 | Added §2.1: what Spot (Ansible) does versus what continuous monitoring must provide, and the dependency of sizing decisions on continuous data. Roadmap re-ordered: continuous collector decision moved alongside phase 2. Collector options reviewed in background analysis §7–§8. |
 | 1.3 | 2026-12-05 | Added PCP collection readiness check (FR-20, §5.11): read-only detection of PCP packages, services, logging interval, per-process logging, archive history and bcc/kernel-header readiness; findings, Hosts column, PCP report section, `pcp.csv`. **Implemented.** |
+| 1.5 | 2026-12-06 | Added the continuous collector `spot-agent` (Go, runs as the JVMs' user, decisions D16–D23): requirements FR-23 – FR-32 are specified in [spot-agent-specification.md](spot-agent-specification.md). Updated §2.1, §4.1 and §12. Prometheus/Alertmanager deployment (D22) and the report-based forecast are listed there as separate components still to be specified. **Not implemented.** |
 | 1.4 | 2026-12-06 | Added `geneos_netprobe` role and playbook (FR-21, §7b): installs ITRS Geneos Netprobe from RPM or tarball, one hardened systemd unit per instance (including application-user instances), optional Self-Announcing setup file and TLS. **Implemented.** Added FR-22, a Geneos Toolkit output mode for the probe (**planned**). Geneos analysis in background analysis §8.6. |
 
 ---
@@ -52,8 +53,10 @@ scope; continuous measurement is not. Background analysis §7 gives the full rea
 | Configuration audit (JVM flags, limits, THP, tuned, journald) | Spot assessment playbook | Phase 1 |
 | OS baseline remediation | Spot tuning playbook | Phase 1 |
 | Deploying and configuring continuous collectors | Spot (Ansible roles) | Planned, once the collector is chosen |
-| **History and trends over 30–90 days; true peak values; days-to-full forecasts** | **Continuous collector** | **Required; decision pending** |
-| **Alerting on saturation** (swap-in, GC overhead, disk filling, broker alarms) | **Monitoring platform** | **Required; decision pending** |
+| **Continuous collection** (JVM heap/GC, host, disk, connection aggregates) | **`spot-agent`** (Go, same-user; D19), with PCP for base host metrics | **Specified (v1.5); not implemented** |
+| **History** | Test/dev: Spot-deployed Prometheus, **2 weeks default, 4 at most** (D23). Production: Geneos (D20). Long-term: report rollups | Decided; deployment role to specify |
+| **Trends, days-to-full forecasts** | **Report-based**, from the long-term rollups (D21, D23); not a forecasting service | Decided; to specify |
+| **Alerting on saturation** (swap-in, GC overhead, disk filling, broker alarms) | Test/dev: **Prometheus + Alertmanager**, deployed by Spot where absent (D21, D22). Production: Geneos Gateway rules | Decided; to specify |
 | **Complete connection capture** (short-lived connections, per-PID bytes) | **Continuous collector (eBPF)** | **Required; decision pending** |
 | Fleet report combining snapshot and history summaries | Spot report stage, reading collector exports | Planned |
 | Checking whether PCP is already installed, recording and holding enough history on each host | Spot assessment playbook (§5.11) | **Implemented (v1.3)** |
@@ -64,10 +67,11 @@ scope; continuous measurement is not. Background analysis §7 gives the full rea
 30 days, including high-volatility trading days. A Spot snapshot alone is enough to find configuration
 problems and acute shortfalls, but not to size capacity.
 
-**Collector options** (background analysis §8): existing enterprise monitoring (most likely ITRS Geneos, §8.6), PCP (pmlogger, pmdaproc,
-bcc PMDA), a Prometheus stack, or a custom Go agent. The proposed order of preference is enterprise
-monitoring → PCP → a custom agent only for remaining gaps. Whichever is chosen, Spot's role is to deploy and
-configure it and to fold its exported summaries into the fleet report.
+**Collector decisions** (background analysis §10, D16–D23): Geneos is in Production only, so it is not
+assumed elsewhere. `spot-agent` (Go, running as the JVMs' own user) is the continuous collector; in test and
+development it feeds a Spot-deployed Prometheus, and in Production it feeds Geneos as a Toolkit sampler where
+Netprobe does not already cover the data. PCP remains the base host-metrics source and readiness check.
+Spot's role is to deploy and configure these and to fold their exported summaries into the fleet report.
 
 ## 3. Requirements
 
@@ -97,6 +101,8 @@ configure it and to fold its exported summaries into the fleet report.
 | FR-20 | For each host, report **PCP collection readiness**: packages installed, `pmcd`/`pmlogger`/`pmie`/`pmproxy` state, effective logging interval, per-process logging, days of local archive history, bcc PMDA and modules, and kernel headers for the running kernel (§5.11). |
 | FR-21 | Provide an Ansible role and playbook that deploy **ITRS Geneos Netprobe** on RHEL 8 hosts: from a yum repository, a local RPM or a tarball; one systemd unit per instance, so an instance can run as a JVM's application user; optional Self-Announcing setup file and TLS; no Gateway changes (§7b). |
 | FR-22 | *(planned)* The probe shall offer `--format geneos`, producing Geneos Toolkit CSV (unique row names, headlines) for JVM, findings and connection dataviews, with a sample window short enough for Toolkit sampling (5–10 s). |
+
+| FR-23 – FR-32 | The `spot-agent` continuous collector: unprivileged same-user operation, JVM discovery, JVM/host/disk/connection-aggregate metrics, Prometheus `/metrics`, Geneos Toolkit one-shot mode, self-monitoring and Ansible deployment. Full text in [spot-agent-specification.md](spot-agent-specification.md) §2. *(planned)* |
 
 ### 3.2 Non-functional
 
@@ -161,6 +167,8 @@ roles/geneos_netprobe/
   defaults/main.yml, meta/main.yml
   tasks/main.yml, install_rpm.yml, install_tarball.yml, instance.yml
   templates/geneos-netprobe.service.j2
+spot-agent/                       (planned, v1.5) Go module for the continuous collector, see spot-agent-specification.md §3.1
+roles/spot_agent/, spot_agent.yml (planned, v1.5) deploys spot-agent, one unit per application user
 collections/requirements.yml      ansible.posix (firewalld, optional)
 docs/                             this specification and the background analysis
 ```
@@ -630,7 +638,7 @@ it was created.
 | Target Python (assessment) | `platform-python` 3.6; the probe needs Python 3.4+ and only the stdlib |
 | Target Python (tuning) | A Python your ansible-core supports. ansible-core ≥ 2.17 needs python3.9+ (AppStream `python39`/`python3.11`/`python3.12`); alternatively use ansible-core ≤ 2.16 |
 | Controller | Linux or WSL with ansible-core. Tested with 2.22.1. On WSL, don't run from `/mnt/c`, because `ansible.cfg` in a world-writable directory is ignored |
-| JDK | Tested: OpenJDK 21. Expected to work: 8, 11, 17 (same hsperfdata format); not yet validated |
+| JDK | **Supported range: Java 8 through 21.** Tested: OpenJDK 21. Expected to work: 8, 11, 17 (same hsperfdata format); not yet validated. `spot-agent` has its own version matrix ([spot-agent-specification.md](spot-agent-specification.md) §1.3) |
 | *(v1.4)* Geneos role | Netprobe RPM/tarball for RHEL 8 from ITRS (Geneos 6.x/7.x command-line options); `ansible.posix` collection only if `jgeneos_open_firewall` is used; target Python as for the tuning role |
 | *(v1.1)* Tools on targets | `ss` from `iproute` (installed on all RHEL 8 systems); nothing else |
 | GC | Tested: G1, Parallel. Serial expected to work. ZGC/Shenandoah: heap max falls back to `-Xmx`; generation metrics not validated |
@@ -693,7 +701,7 @@ it was created.
 | Phase | Content |
 |---|---|
 | 2 | **RabbitMQ:** memory/disk alarms and watermark headroom, queue depth growth, fds/sockets/Erlang processes, node size parity. **Liberator:** sessions, subscriptions, egress at peak, socket and backlog limits, per-core CPU. Role-specific tuned profiles (`network-latency` for Liberator). |
-| 2a | **Continuous collector** (in parallel with phase 2): decide per §2.1 (pilot PCP on two UAT Java hosts), deploy it with Ansible, and extend the Spot report to read its exports (e.g. `pmrep` summaries of peak and p95 per host and JVM). |
+| 2a | **Continuous collector** (in parallel with phase 2): build `spot-agent` in milestones M1–M5 ([spot-agent-specification.md](spot-agent-specification.md) §7); write and build the `spot_agent` and `spot_prometheus` roles; extend the Spot report with long-term rollups and the report-based forecast. Keep PCP as the base host-metrics source (pilot on two UAT Java hosts). |
 | 2b | **Geneos integration:** confirm coverage with the monitoring team (background analysis §8.6 questions); deploy app-user Netprobe instances with `geneos_netprobe`; implement FR-22 (`--format geneos`) and hand the Gateway team a Toolkit sampler include; read Gateway Hub / ITRS Analytics history into the Spot report. |
 | 3 | Continuous connection logging with eBPF (`bcc-tools` `tcpconnect`/`tcpaccept`, or PCP `pmdabcc`) for complete per-PID dependency and short-lived connection capture. Continuous metrics: `rhel-system-roles.metrics` (PCP) fleet-wide or node_exporter + JMX exporter + `rabbitmq_prometheus`; days-to-full and trend dashboards; alert rules on saturation signals. |
 | 4 | Capacity forecasting from history (`predict_linear`), N+1 cluster checks, RHEL 9 support for new capacity. |

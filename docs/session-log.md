@@ -37,9 +37,27 @@ authoritative documents; this log explains how they got there.
 | 19 | `/init`: create a `CLAUDE.md` for future Claude Code sessions. | Added `CLAUDE.md` at the repo root: commands (playbooks, lint, tests), the assessment pipeline (probe → per-host JSON → controller-side renderer) and conventions (role variable prefixes, JVM flags never changed). | `CLAUDE.md` |
 | 20 | Using html-graphs, add a CPU/memory meter per host to the report. | New **Host CPU and memory** section above the Hosts table: one card per host (worst status first) with a native `<meter>` for CPU and for memory used, coloured from the same thresholds as the Hosts table. Written for a self-contained report, so the reference page's colour tokens and gauge CSS were not used. Checked by calling the renderer with fake hosts; not yet viewed in a browser (`tests/render_fleet.py` needs Linux). | `render_report.py` (`host_meters`); spec change log **not yet updated** |
 
+| 21 | How does a local collector agent complement PCP, and what languages besides Go should be considered? | The agent fills PCP's gaps (JVM heap/GC from hsperfdata, the connection map, labels and findings), all readable as the JVM's user. Alternatives weighed: Python 3.6 on `platform-python`, custom PCP PMDA, Rust, C, Java, shell/awk. **Decision: `spot-agent`, written in Go, running as the JVMs' user (D19).** | Analysis §8.4, §10 D19 |
+
+| 22 | Geneos is not available in all environments, and its features still need a replacement. | `spot-agent` plus PCP must replace what Geneos provides where it is absent: continuous collection, alerting, retained history and forecasting. Where Geneos exists, `spot-agent` feeds it. **Decision D20.** Open: which backend provides alerting, history and forecasting without Geneos (Q4). | Analysis §10 D20 |
+
+| 23 | Consider Prometheus for alerting where Geneos does not exist; forecasting is report-based. | `spot-agent` exposes a Prometheus `/metrics` endpoint; Spot ships example alert rules; no alerting inside the agent. Forecasting is produced in the Spot report from retained history. **Decision D21** (Prometheus proposed, to confirm per environment). Narrows Q4. | Analysis §10 D21 |
+
+| 24 | Geneos is in Production, not in test or development. | Environment split fixed: **Production** uses Geneos (`spot-agent` feeds it via FR-22 Toolkit output, covering only its gaps); **test and development** use `spot-agent` + Prometheus for alerting and report-based forecasting (D20, D21). Closes the "which environments" part of Q4. | Analysis §10 D21 |
+
+| 25 | Prometheus with Alertmanager is not known to be available yet, so Spot must be the stand-in. | Spot deploys and configures Prometheus and Alertmanager in test and development through a new opt-in role (scrape targets for `spot-agent`, example alert rules, routing); where they already exist it only supplies scrape config and rules. Prometheus retention supplies test/dev history for the report forecast. **Decision D22.** Narrows Q4. | Analysis §10 D22 |
+
+| 26 | What collects history and for how long? Spot may be collector and store, kept to 2 weeks, 4 at most, to keep storage cost low. | Test/dev: `spot-agent` → Spot-deployed Prometheus, **2 weeks default, 4 weeks maximum**, with time and size caps. Production stays on Geneos. Raw history this short cannot show month-end or quarter-end peaks, so a small long-retained **rollup** (daily peaks, p95, averages) feeds the report-based forecast. Connection data exported as aggregates only. **Decision D23.** Closes the retention part of Q4. | Analysis §10 D23 |
+
+| 27 | Hold on to these decisions and write the `spot-agent` specification. | New [spot-agent-specification.md](spot-agent-specification.md) (draft v0.1): requirements FR-23 – FR-32 and agent NFRs, architecture, collectors, Prometheus endpoint and metric catalogue, Geneos one-shot mode, security, milestones M1–M5, tests, and 10 open items. Main specification updated to v1.5 (change log, FR pointer, §2.1, §4.1, §12). Items not decided by you are marked **Proposed**. | Spot-agent spec; spec v1.5 |
+
+| 28 | Production will also need the agent. | Production runs `spot-agent` as the Netprobe Toolkit sampler (`once --format geneos`), so milestone M4 is committed, not conditional. **Decision D24.** Closes agent-spec open item 7 apart from whether Production also runs daemon mode. | Analysis §10 D24; agent spec §1.1, §10 |
+
+| 29 | Is hsperfdata always available, or must it be requested? And the JVM versions in use are 8 through 21. | HotSpot writes it by default (`UsePerfData`); it is missing with `-XX:-UsePerfData` or `-XX:+PerfDisableSharedMem`, after `/tmp` cleaning, on non-HotSpot JVMs, and for other users' JVMs. **Supported range recorded as Java 8–21** in the agent spec §1.3 (with the version differences to handle and a version-matrix test) and in spec §8. Differences listed are my understanding, to be validated on real JVMs. | Agent spec §1.3, §8; spec §8 |
+
 ## 2. Decisions
 
-D1–D18 are recorded with their rationale in [background analysis §10](background-analysis.md). In brief:
+D1–D24 are recorded with their rationale in [background analysis §10](background-analysis.md). In brief:
 
 | # | Decision |
 |---|---|
@@ -53,6 +71,12 @@ D1–D18 are recorded with their rationale in [background analysis §10](backgro
 | D16 | Continuous collector **pending**: Geneos → PCP → same-user Go agent or custom PMDA for gaps; no root Go agent |
 | D17 | Netprobe deployment automated in Spot; Gateway configuration not |
 | D18 | hsperfdata by default; remote JMX only by exception, loopback-bound and read-only |
+| D19 | Local collector is `spot-agent`, written in Go, running as the JVMs' own user (no root); settles Go vs PMDA in D16 |
+| D20 | Geneos is not in every environment: `spot-agent` plus PCP must replace its collection, alerting, history and forecasting where absent, and feed Geneos where present. Overrides D16's Geneos-first order |
+| D21 | Geneos is in Production only. Without Geneos (test, development): Prometheus for alerting (agent exposes `/metrics`, Spot ships example rules); forecasting is report-based |
+| D22 | Prometheus and Alertmanager are not known to exist in test/dev, so Spot deploys and configures them (new opt-in role); its Prometheus retention is the test/dev history |
+| D23 | Test/dev: Spot is collector and store; Prometheus keeps 2 weeks (max 4) with time and size caps. A small long-retained rollup of daily peaks/p95/averages feeds the report forecast. Connections exported as aggregates |
+| D24 | Production needs `spot-agent` too: it runs as the Netprobe Toolkit sampler (M4 committed) |
 
 ## 3. Implementation status
 
@@ -65,15 +89,18 @@ D1–D18 are recorded with their rationale in [background analysis §10](backgro
 | Per-host CPU/memory meters in the report | Implemented; HTML output checked, not yet viewed in a browser; not yet in the specification |
 | Spec v1.1 additions (per-JVM disk/network I/O, `libjvm.so` discovery, labels, connection map, dependency report, non-systemd limits) | **Specified, not implemented**: awaiting review |
 | FR-22 Geneos Toolkit output (`--format geneos`) | **Planned** |
+| `spot-agent` (Go, same-user collector, D19) | **Specified (draft v0.1), not implemented** |
+| `spot_agent` and `spot_prometheus` roles, alert rules, rollup and forecast stage (D21–D23) | **Decided, not specified** in detail (listed in spot-agent spec §9) |
 
 ## 4. Open items
 
-1. **Review** the analysis and specification v1.1–v1.4. Inputs needed:
-   - `-D` properties used to label JVMs (`jcap_label_properties`)
-   - port labels for Caplin and in-house services (`jcap_port_labels`)
-   - thresholds for the network findings (CLOSE_WAIT, queue backlogs)
+1. **Review** the analysis and specification v1.1–v1.4, and answer these open questions (all feed the spec v1.1 network additions):
+   - **Q1 – JVM labels (`jcap_label_properties`):** Which `-D` system properties do your Java apps set that identify the service (app name, environment, instance id)? The report uses them to tell JVMs apart when process name and working directory are ambiguous.
+   - **Q2 – Port labels (`jcap_port_labels`):** Which TCP ports map to which services (Caplin Liberator, RabbitMQ, in-house services)? The connection map uses them to name peers.
+   - **Q3 – Network thresholds:** At what level should the report flag network trouble: how many `CLOSE_WAIT` sockets, and how large a send/receive queue backlog? No defaults are set yet.
+   - **Q4 – Replacing Geneos (D20, D21):** Alerting is proposed as Prometheus and forecasting as report-based. Geneos is in Production only; test and development have none. Prometheus and Alertmanager are not known to exist, so Spot deploys them (D22). Still open: Do any test or development environments already run them (Spot then supplies only config and rules)? Retention is settled (2 weeks, max 4: D23); open: where are the long-term rollups stored and for how long (controller `reports/`, a file on the Prometheus host), and who produces them (the renderer, or a scheduled Spot run)? Where does Alertmanager send alerts (email, chat, ticketing)? Production history comes from Geneos (Gateway Hub / ITRS Analytics), so should the forecast read from it there?
 2. **Geneos questions** for the monitoring team (analysis §8.6): Netprobe coverage and user, JMX status, history store and retention, Capacity Planner licence, Caplin integration, Toolkit and Self-Announcing process.
-3. **Decide the continuous collector (D16).** Run the assessment first: its PCP check shows existing history.
+3. **Confirm the continuous collector scope (D16/D19).** `spot-agent` in Go is decided (D19), and D20 requires it to cover Geneos's features where Geneos is absent; where Geneos is present, its scope shrinks to the gaps. Run the assessment first: its PCP check shows existing history. Then specify `spot-agent` (requirements, output format, deployment role).
 4. **Check the RHEL 8 build** for `/tmp` cleaning of `hsperfdata_*`, and for JVMs started with `-XX:+PerfDisableSharedMem` / `-XX:-UsePerfData` (the assessment reports these).
 5. **Validate on RHEL 8 UAT** (spec §10 "To do" rows):
    - the assessment on real hosts and JDKs
